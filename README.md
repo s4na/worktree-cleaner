@@ -5,8 +5,12 @@ space they use, then preview a date-based cleanup. The CLI keeps branches intact
 
 ## Install
 
+Use Git 2.35+ on macOS or Linux. Homebrew installs a prebuilt binary for arm64 or amd64.
+
 ```sh
 brew tap s4na/worktree-cleaner https://github.com/s4na/worktree-cleaner.git
+# On Homebrew versions that require tap trust, review the formula first.
+brew trust --formula s4na/worktree-cleaner/worktree-cleaner
 brew install s4na/worktree-cleaner/worktree-cleaner
 worktree-cleaner --version
 ```
