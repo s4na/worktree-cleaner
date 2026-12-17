@@ -7,8 +7,9 @@ test fixtures, logs, issues, pull requests, or commit messages. Use GitHub's pri
 noreply identity for Git metadata. Review the complete diff before publishing.
 
 Keep cleanup opt-in. Never bypass Git's safety checks or delete branches or chats.
-Managed cleanup requires explicit opt-in, at least seven days of inactivity, a clean
-checkout and verified inclusion in the remote default branch. Exercise destructive
+Include managed worktrees by default with the same cutoff as manual worktrees.
+Require a clean checkout and verified inclusion in the remote default branch
+for managed cleanup. Exercise destructive
 behavior only in temporary repositories.
 Run gofmt, go vet ./..., go test ./..., staticcheck ./..., and zizmor before pushing.
 The release workflow owns Formula/worktree-cleaner.rb.

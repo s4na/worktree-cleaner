@@ -22,8 +22,7 @@ func (p *paths) String() string     { return strings.Join(*p, ",") }
 func (p *paths) Set(s string) error { *p = append(*p, s); return nil }
 
 type config struct {
-	IncludeManaged bool `yaml:"include_managed,omitempty"`
-	managedLimit   time.Time
+	IncludeManaged *bool `yaml:"include_managed,omitempty"`
 	Roots          paths `yaml:"roots,omitempty"`
 	Dirs           paths `yaml:"dirs,omitempty"`
 	Exclude        paths `yaml:"exclude,omitempty"`
@@ -32,11 +31,15 @@ type config struct {
 
 const defaultDays = 2
 
+func (c config) includesManaged() bool {
+	return c.IncludeManaged == nil || *c.IncludeManaged
+}
+
 func initConfig(file string, c config, out io.Writer) error {
 	if c.Days == defaultDays {
 		c.Days = 0
 	}
-	if c.Days == 0 && !c.IncludeManaged && len(c.Roots)+len(c.Dirs)+len(c.Exclude) == 0 {
+	if c.Days == 0 && c.IncludeManaged == nil && len(c.Roots)+len(c.Dirs)+len(c.Exclude) == 0 {
 		fmt.Fprintln(out, "No overrides specified. No configuration file written.")
 		return nil
 	}
@@ -160,7 +163,7 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 	flags.Var(&opts.Dirs, "dir", "limit worktree paths to this directory (repeatable)")
 	flags.Var(&opts.Exclude, "exclude", "protect a directory and its contents (repeatable)")
 	flags.IntVar(&opts.Days, "days", 0, fmt.Sprintf("older than N calendar days (default %d)", defaultDays))
-	flags.BoolVar(&opts.IncludeManaged, "include-managed", false, "include clean, merged Codex and Claude checkouts (minimum seven days)")
+	includeManaged := flags.Bool("include-managed", true, "include clean, merged Codex and Claude checkouts")
 	order := flags.String("sort", "age", "sort by age (oldest first) or size (largest first)")
 	long := flags.Bool("long", false, "show full paths, branches and timestamps")
 	quiet := flags.Bool("quiet", false, "hide progress on stderr")
@@ -192,6 +195,9 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 		return err
 	}
 	if command == "init" {
+		if !*includeManaged {
+			opts.IncludeManaged = includeManaged
+		}
 		if *dry {
 			return errors.New("init writes a config file")
 		}
@@ -213,7 +219,7 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 		return err
 	}
 	if explicit["include-managed"] {
-		c.IncludeManaged = opts.IncludeManaged
+		c.IncludeManaged = includeManaged
 	}
 	if len(opts.Roots) > 0 {
 		c.Roots = opts.Roots
@@ -235,10 +241,6 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 		c.Days = opts.Days
 	}
 	limit, err := cutoff(now, *before, c.Days)
-	if err != nil {
-		return err
-	}
-	c.managedLimit, err = cutoff(now, "", 7)
 	if err != nil {
 		return err
 	}

@@ -61,16 +61,16 @@ func TestClean(t *testing.T) {
 		return out.String()
 	}
 	cfg := filepath.Join(base, "worktree-cleaner.yaml")
-	for _, args := range [][]string{{"init"}, {"init", "--days", "2", "--include-managed=false"}} {
+	for _, args := range [][]string{{"init"}, {"init", "--days", "2", "--include-managed"}} {
 		call(args...)
 		if _, err := os.Stat(cfg); !os.IsNotExist(err) {
 			t.Fatalf("%v: expected no config file, got %v", args, err)
 		}
 	}
-	call("init", "--days", "2", "--include-managed")
+	call("init", "--days", "2", "--include-managed=false")
 	data, err := os.ReadFile(cfg)
 	must(err)
-	if string(data) != "include_managed: true\n" {
+	if string(data) != "include_managed: false\n" {
 		t.Fatalf("unexpected config: %s", data)
 	}
 	if run([]string{"init", "--days", "5"}, &out) == nil {
@@ -95,16 +95,16 @@ func TestClean(t *testing.T) {
 	}
 	// Simulate two days passing without editing Git metadata.
 	future := time.Now().AddDate(0, 0, 2).Format(time.DateOnly)
-	preview := call("--before", future)
+	preview := call("--include-managed=false", "--before", future)
 	if !strings.Contains(preview, "1 eligible, 0 removed") || !strings.Contains(preview, "unmerged") {
 		t.Fatal(preview)
 	}
 	for _, extra := range [][]string{{"--dry-run"}, {"--dir", path("old")}, {"--exclude", path("old"), "--apply"}} {
-		call(append([]string{"clean", "--before", future}, extra...)...)
+		call(append([]string{"clean", "--include-managed=false", "--before", future}, extra...)...)
 		_, e := os.Stat(path("old"))
 		must(e)
 	}
-	if !strings.Contains(call("--apply", "--before", future), "1 removed") {
+	if !strings.Contains(call("--apply", "--include-managed=false", "--before", future), "1 removed") {
 		t.Fatal(out.String())
 	}
 	if _, e := os.Stat(path("old")); !os.IsNotExist(e) {
@@ -170,7 +170,9 @@ func TestHomeDiscoveryAndReview(t *testing.T) {
 		}
 	}
 	var out bytes.Buffer
-	now := time.Now().AddDate(0, 0, 10)
+	cfg := filepath.Join(home, "worktree-cleaner.yaml")
+	must(os.WriteFile(cfg, []byte("include_managed: false\n"), 0600))
+	now := time.Now().AddDate(0, 0, 3)
 	must(runAt([]string{"list", "--sort", "size", "--long"}, &out, now))
 	text := out.String()
 	for _, label := range []string{"Worktrees: 3", "1 prunable", "managed-review", "generated", "review in Codex/Claude: 2", "4 shown, 0 eligible"} {
@@ -202,19 +204,18 @@ func TestHomeDiscoveryAndReview(t *testing.T) {
 	do(remote, "config", "user.email", "fixture")
 	do(remote, "commit", "--allow-empty", "-m", "unrelated history")
 	do(repo, "remote", "add", "origin", remote)
-	cfg := filepath.Join(home, "worktree-cleaner.yaml")
-	must(os.WriteFile(cfg, []byte("include_managed: true\n"), 0600))
 	out.Reset()
-	if err := runAt([]string{"--apply"}, &out, now); err == nil || !strings.Contains(err.Error(), "cannot confirm merge") {
+	if err := runAt([]string{"--apply", "--include-managed"}, &out, now); err == nil || !strings.Contains(err.Error(), "cannot confirm merge") {
 		t.Fatalf("expected stale origin rejection, got %v: %s", err, out.String())
 	}
+	must(os.Remove(cfg))
 	do(repo, "remote", "set-url", "origin", repo)
 	for _, test := range []struct {
 		args []string
 		now  time.Time
 	}{
 		{[]string{"--apply", "--include-managed=false"}, now},
-		{[]string{"--apply", "--days", "1"}, time.Now().AddDate(0, 0, 3)},
+		{[]string{"--apply"}, time.Now().AddDate(0, 0, 2)},
 		{[]string{"--dry-run"}, now},
 	} {
 		out.Reset()

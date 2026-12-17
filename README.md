@@ -69,7 +69,7 @@ goes to standard error unless you pass `--quiet`.
 | `eligible` | The only state that allows removal with `--apply`. |
 | `protected` | Staged, unstaged or untracked changes (`dirty`), or other ignored files (`ignored`). |
 | `review` | Only recognized ignored output such as node_modules, test logs, TypeScript build metadata or tmp/cache was found. Verify the files and branch before cleanup. |
-| `managed-review` | Old Codex or Claude checkout with clean or generated-only contents. Check work status and local commits in the owning tool. |
+| `managed-review` | Old Codex or Claude checkout with generated files or excluded from automatic cleanup. Check work status and local commits in the owning tool. |
 | `managed` | Other worktrees under .codex/worktrees or .claude/worktrees. |
 | `prunable` | Git marks a missing checkout as stale. Its registration is left intact. |
 | `unreadable` | Inspection failed. No cleanup is attempted. |
@@ -78,14 +78,14 @@ Review rows are suggestions for manual inspection. They do not establish that
 work was merged or that ignored files can be discarded. The CLI always protects
 ignored data and locked, nested, current or default-branch checkouts. Detached manual checkouts stay protected.
 
-### Opting in to managed cleanup
+### Codex and Claude worktrees
 
-Codex and Claude checkouts are protected by default. Use `--include-managed` for
-one run or set `include_managed: true` in your config. Preview first, then repeat
-with `--apply`. Use `--include-managed=false` to override the config for one run.
+Codex and Claude worktrees, including detached ones, use the same cutoff as
+manual worktrees (two calendar days by default). To exclude them, pass
+`--include-managed=false` or set `include_managed: false` in the configuration.
+Use `--include-managed` to override that setting for one run.
 
-Managed checkouts, including detached ones, must be inactive for at least seven
-calendar days, even with a shorter requested cutoff. Only clean checkouts without
+Only clean checkouts without
 ignored files qualify. The preview checks local ancestry. Before removal the CLI
 also queries the current default branch with `git ls-remote --symref origin HEAD`
 and verifies that it contains the exact checkout commit. If the remote is
@@ -114,7 +114,7 @@ days: 5
 ```
 
 You can also set `roots`, `dirs`, and `include_managed` with `--root`, `--dir`,
-and `--include-managed`. Omitted settings follow the CLI defaults.
+and `--include-managed=false`. Omitted settings follow the CLI defaults.
 
 With empty roots, running from home or any of the following workspace roots
 searches all existing directories in this list, even if home is a Git repository.

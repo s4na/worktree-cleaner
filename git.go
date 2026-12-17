@@ -277,7 +277,7 @@ func inspect(t tree, c config, limit time.Time) row {
 		r.status = "managed"
 		if r.updated.Before(limit) && (r.changes == "clean" || r.changes == "generated") {
 			r.status = "managed-review"
-			if c.IncludeManaged && r.changes == "clean" && t.head != "" && r.updated.Before(c.managedLimit) {
+			if c.includesManaged() && r.changes == "clean" && t.head != "" {
 				r.status = mergeStatus(t, dir)
 			}
 		}
@@ -357,7 +357,7 @@ func verifyManaged(t tree) error {
 
 func remove(r row, c config, limit time.Time) error {
 	if r.owner() != "Manual" {
-		if !c.IncludeManaged {
+		if !c.includesManaged() {
 			return errors.New("managed cleanup disabled")
 		}
 		if err := verifyManaged(r.tree); err != nil {
