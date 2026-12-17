@@ -22,6 +22,8 @@ and use Git 2.35+ on macOS or Linux.
 
 ```sh
 worktree-cleaner                  # Preview older worktrees in the configured scope
+worktree-cleaner list --sort size # Largest checkouts first, regardless of age
+worktree-cleaner --long           # All matching rows, full paths and timestamps
 worktree-cleaner list --root ~/ghq --root ~/projects
 worktree-cleaner --root ~/ghq --days 21 --dry-run
 worktree-cleaner --root ~/ghq --dir ~/ghq/.worktrees --exclude ~/ghq/.worktrees/keep --before 2026-01-01
@@ -36,25 +38,46 @@ worktree-cleaner --root ~/ghq --dir ~/ghq/.worktrees --exclude ~/ghq/.worktrees/
   `--exclude` skips a subtree and protects a worktree containing that subtree.
   All three flags accept repeated paths. Paths are literal, relative to the current directory
   or absolute, with a leading `~/` supported.
-- `list` shows all selected worktrees, oldest first. MiB sums regular file sizes,
-  including ignored files. Shared storage and filesystem compression affect reclaimable space.
-  The update time is the latest modification time of files, directories, Git HEAD,
-  its reflog and the index. A checkout or index refresh may advance this time.
-- With no subcommand, `worktree-cleaner` runs a preview. Explicit `run` and the
-  original `clean` command behave identically. The preview includes worktrees
-  updated strictly before local midnight on the specified
-  date or N calendar days ago (default 7). Unknown dates remain visible for inspection.
-  `--apply` rechecks eligibility and runs `git worktree remove` without force.
+- With no subcommand, `worktree-cleaner` runs a preview. Explicit `run` and
+  `clean` behave identically. The cutoff is local midnight on the specified
+  date or N calendar days ago (default 7). Only older worktrees qualify.
+- `--apply` rechecks eligibility and runs `git worktree remove` without force.
   Only run cleanup while the selected worktrees are idle. Close editors and stop
   checkout-specific services first. The CLI cannot see unsaved editor buffers.
 
 ### Reading the results
 
-Only rows marked `eligible` can be removed. The main checkout is omitted.
-`dirty` includes staged, unstaged and untracked changes. Even `ignored` files alone
-protect a checkout. Locked, detached, unreadable, nested, current and default-branch
-checkouts are protected. Paths under `.codex/worktrees/` and `.claude/worktrees/`
-are listed as managed and must be cleaned through their respective tools.
+The overview counts inspected worktrees by owner, estimates disk use and shows
+the five largest checkouts across all dates. Sizes use allocated filesystem blocks,
+including ignored files. Hard links and shared blocks can make the sum larger
+than the space you would actually recover. The main checkout is omitted.
+
+The preview lists eligible and review rows. Use `--long` to include protected
+and unknown rows with exact paths, branches and timestamps. Use `list` to
+include all dates. Sorting defaults to oldest first. `--sort size` orders by
+decreasing size. Up to six worktrees are inspected concurrently. Progress
+goes to standard error unless you pass `--quiet`.
+
+- **GIT** is the time of the last recorded HEAD reflog event, falling back
+  to HEAD's modification time if the reflog is empty. Rewriting the reflog
+  file or refreshing the index alone does not count as activity.
+- **FILES** is the newest modification time of files and directories in
+  the checkout, including ignored data. The later of GIT and FILES sets the age.
+
+| Status | Meaning |
+| --- | --- |
+| `eligible` | The only state that allows removal with `--apply`. |
+| `protected` | Staged, unstaged or untracked changes (`dirty`), or other ignored files (`ignored`). |
+| `review` | Only recognized ignored output such as node_modules, test logs, TypeScript build metadata or tmp/cache was found. Verify the files and branch before cleanup. |
+| `managed-review` | Old Codex or Claude checkout with clean or generated-only contents. Check work status and local commits in the owning tool. |
+| `managed` | Other worktrees under .codex/worktrees or .claude/worktrees. |
+| `prunable` | Git marks a missing checkout as stale. Its registration is left intact. |
+| `unreadable` | Inspection failed. No cleanup is attempted. |
+
+Review rows are suggestions for manual inspection. They do not establish that
+work was merged or that ignored files can be discarded. The CLI never removes
+managed worktrees, ignored data, or locked, detached, nested, current or
+default-branch checkouts.
 
 The branch tip must be an ancestor of the locally recorded `origin/HEAD`.
 The CLI does not fetch. Refresh remote tracking refs before cleanup as needed.
@@ -67,14 +90,21 @@ can leave a completed branch protected.
 existing file. Customize the paths before use, or select a file with `--config PATH`.
 
 ```yaml
-roots: ["~/ghq"]
+roots: []
 dirs: []
 exclude: ["~/ghq/.worktrees/keep"]
 days: 7
 ```
 
-Without configured roots, the CLI searches the current directory and any selected
-directories. CLI roots and directories replace their respective lists. Exclusions
+With empty roots, running from home or any of the following workspace roots
+searches all existing directories in this list, even if home is a Git repository.
+
+- `~/ghq` and `~/projects`
+- `~/.worktrees`, `~/.codex/worktrees` and `~/.claude/worktrees`
+
+Elsewhere the default root is the current directory. Explicitly selected directories
+are also searched when roots are empty. Use `--root .` to keep discovery local.
+CLI roots and directories replace their respective lists. Exclusions
 are cumulative. An explicit date takes precedence over configured days.
 Deletion always requires a command-line flag.
 

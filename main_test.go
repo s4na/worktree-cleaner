@@ -114,3 +114,91 @@ func TestClean(t *testing.T) {
 		t.Fatal("unknown key accepted")
 	}
 }
+
+func TestHomeDiscoveryAndReview(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Chdir(home)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	do := func(p string, args ...string) string {
+		t.Helper()
+		result, e := git(p, args...)
+		must(e)
+		return result
+	}
+	// A dotfiles repository at home must not hide nested workspace roots.
+	do(home, "init", "-b", "main")
+	repo := filepath.Join(home, "ghq", "sample")
+	do(home, "init", "-b", "main", repo)
+	do(repo, "config", "user.name", "test")
+	do(repo, "config", "user.email", "fixture")
+	must(os.WriteFile(filepath.Join(repo, ".gitignore"), []byte("node_modules/\n.env\n"), 0600))
+	do(repo, "add", ".")
+	do(repo, "commit", "-m", "base")
+	do(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+	do(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	for name, folder := range map[string]string{"large": "projects", "stale": ".worktrees", "tool": ".codex/worktrees", "second": ".claude/worktrees"} {
+		dir := filepath.Join(home, folder, name)
+		do(repo, "worktree", "add", "-b", name, dir)
+		switch name {
+		case "stale":
+			must(os.RemoveAll(dir))
+		case "large":
+			must(os.Mkdir(filepath.Join(dir, "node_modules"), 0700))
+			must(os.WriteFile(filepath.Join(dir, "node_modules", "dep"), make([]byte, 4096), 0600))
+		case "tool":
+			stamp := time.Now().AddDate(0, 0, 90)
+			log := filepath.Join(do(dir, "rev-parse", "--absolute-git-dir"), "logs/HEAD")
+			must(os.Chtimes(log, stamp, stamp))
+		}
+	}
+	var out bytes.Buffer
+	now := time.Now().AddDate(0, 0, 10)
+	must(runAt([]string{"list", "--sort", "size", "--long"}, &out, now))
+	text := out.String()
+	for _, label := range []string{"Worktrees: 3", "1 prunable", "managed-review", "generated", "review in Codex/Claude: 2", "4 shown, 0 eligible"} {
+		if !strings.Contains(text, label) {
+			t.Fatalf("missing %s in %s", label, text)
+		}
+	}
+	if !strings.Contains(text, "/projects/large") || !strings.Contains(text, "/tool") || strings.Index(text, "/projects/large") > strings.Index(text, "/tool") {
+		t.Fatal(text)
+	}
+	out.Reset()
+	must(runAt([]string{"--apply"}, &out, now))
+	for _, p := range []string{"projects/large", ".codex/worktrees/tool", ".claude/worktrees/second"} {
+		_, e := os.Stat(p)
+		must(e)
+	}
+	if !strings.Contains(do(repo, "worktree", "list", "--porcelain"), "prunable") {
+		t.Fatal("removed stale metadata")
+	}
+	out.Reset()
+	must(runAt([]string{"list", "--exclude", filepath.Join(home, ".codex"), "--root", repo}, &out, now))
+	if strings.Contains(out.String(), "Codex     1") || !strings.Contains(out.String(), "3 shown") {
+		t.Fatal(out.String())
+	}
+}
+
+func TestIgnoredClassification(t *testing.T) {
+	for state, want := range map[string]string{
+		"!! node_modules/\x00!! log/test.log\x00": "generated",
+		"!! node_modules/\x00!! .env\x00":         "ignored",
+		"!! .env\x00!! log/test.log\x00":          "ignored",
+		"!! tmp/cache/\x00?? changes\x00":         "dirty",
+		"!! notes.log\x00":                        "ignored",
+	} {
+		if got := changes(state); got != want {
+			t.Errorf("%q: got %s want %s", state, got, want)
+		}
+	}
+}

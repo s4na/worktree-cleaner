@@ -8,9 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	"go.yaml.in/yaml/v3"
@@ -33,7 +31,7 @@ type config struct {
 const defaultDays = 7
 
 const sample = `# Repository discovery roots. Linked worktrees may live elsewhere.
-roots: ["~/ghq"]
+roots: []
 # Only select worktrees inside these directories. Empty means all.
 dirs: []
 exclude: ["~/ghq/.worktrees/keep"]
@@ -148,6 +146,9 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 	flags.Var(&opts.Dirs, "dir", "limit worktree paths to this directory (repeatable)")
 	flags.Var(&opts.Exclude, "exclude", "protect a directory and its contents (repeatable)")
 	flags.IntVar(&opts.Days, "days", 0, fmt.Sprintf("older than N calendar days (default %d)", defaultDays))
+	order := flags.String("sort", "age", "sort by age (oldest first) or size (largest first)")
+	long := flags.Bool("long", false, "show full paths, branches and timestamps")
+	quiet := flags.Bool("quiet", false, "hide progress on stderr")
 	before := flags.String("before", "", "updated before YYYY-MM-DD, exclusive")
 	file := flags.String("config", filepath.Join(home, "worktree-cleaner.yaml"), "YAML settings")
 	apply := flags.Bool("apply", false, "remove eligible worktrees (default command, run or clean)")
@@ -159,6 +160,9 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 	if *ver {
 		fmt.Fprintln(out, version)
 		return nil
+	}
+	if *order != "age" && *order != "size" {
+		return errors.New("--sort must be age or size")
 	}
 	if flags.NArg() != 0 || (*apply && (*dry || command != "run")) {
 		return errors.New("unexpected arguments or conflicting mode flags")
@@ -198,7 +202,10 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 	}
 	c.Exclude = append(c.Exclude, opts.Exclude...)
 	if len(c.Roots) == 0 {
-		c.Roots = append(paths{"."}, c.Dirs...)
+		c.Roots, err = defaultRoots(home, c.Dirs)
+		if err != nil {
+			return err
+		}
 	}
 	if c.Days == 0 {
 		c.Days = defaultDays
@@ -218,53 +225,17 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 			}
 		}
 	}
+	progress := io.Writer(io.Discard)
+	if !*quiet && out == os.Stdout {
+		progress = os.Stderr
+	}
+	fmt.Fprintf(progress, "Discovering repositories in %d roots...\n", len(c.Roots))
 	trees, err := discover(c)
 	if err != nil {
 		return err
 	}
-	var rows []row
-	for _, tree := range trees {
-		r := inspect(tree, c, limit)
-		if command == "list" || r.updated.IsZero() || r.updated.Before(limit) {
-			rows = append(rows, r)
-		}
-	}
-	sort.Slice(rows, func(i, j int) bool { return rows[i].updated.Before(rows[j].updated) })
-	if command == "run" {
-		mode := "DRY RUN"
-		if *apply {
-			mode = "APPLY"
-		}
-		fmt.Fprintf(out, "%s · before %s (local)\n", mode, limit.Format(time.DateOnly))
-	}
-	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "UPDATED\tMiB\tCHANGES\tSTATUS\tBRANCH\tPATH")
-	eligible, removed := 0, 0
-	var failures []error
-	for _, r := range rows {
-		if r.status == "eligible" {
-			eligible++
-			if *apply {
-				if e := remove(r, c, limit); e != nil {
-					failures = append(failures, e)
-					r.status = "failed"
-				} else {
-					r.status = "removed"
-					removed++
-				}
-			}
-		}
-		date := "unknown"
-		if !r.updated.IsZero() {
-			date = r.updated.Format(time.DateTime)
-		}
-		fmt.Fprintf(w, "%s\t%.1f\t%s\t%s\t%s\t%q\n", date, float64(r.size)/(1<<20), r.changes, r.status, r.branch, r.path)
-	}
-	if err = w.Flush(); err != nil {
-		return err
-	}
-	fmt.Fprintf(out, "%d shown, %d eligible, %d removed\n", len(rows), eligible, removed)
-	return errors.Join(failures...)
+	rows := scan(trees, c, limit, progress)
+	return report(out, rows, c, limit, command == "list", *apply, *long, *order)
 }
 
 func main() {

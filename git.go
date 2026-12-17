@@ -7,19 +7,21 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
 type tree struct {
 	repo, path, head, branch string
-	locked                   bool
+	locked, prunable         bool
 }
 type row struct {
 	tree
-	updated         time.Time
-	size            int64
-	changes, status string
+	updated, filesAt, gitAt time.Time
+	size                    int64
+	changes, status         string
 }
 
 func git(dir string, args ...string) (string, error) {
@@ -51,7 +53,9 @@ func registered(repo string) ([]tree, error) {
 				t.head = value
 			case "branch":
 				t.branch = strings.TrimPrefix(value, "refs/heads/")
-			case "locked", "prunable":
+			case "prunable":
+				t.prunable = true
+			case "locked":
 				t.locked = true
 			}
 		}
@@ -79,10 +83,18 @@ func discover(c config) ([]tree, error) {
 			if c.Exclude.contains(p) || d.Name() == ".git" {
 				return filepath.SkipDir
 			}
-			if _, e := os.Lstat(filepath.Join(p, ".git")); os.IsNotExist(e) {
+			meta := filepath.Join(p, ".git")
+			info, e := os.Lstat(meta)
+			if os.IsNotExist(e) {
 				return nil
 			} else if e != nil {
 				return e
+			}
+			// A standard checkout with no linked worktree metadata needs no Git process.
+			if info.IsDir() {
+				if _, err := os.Stat(filepath.Join(meta, "worktrees")); os.IsNotExist(err) {
+					return filepath.SkipDir
+				}
 			}
 			common, e := git(p, "rev-parse", "--path-format=absolute", "--git-common-dir")
 			if e != nil {
@@ -111,6 +123,7 @@ func discover(c config) ([]tree, error) {
 }
 
 func (r *row) measure() error {
+	metadata := filepath.Join(r.path, ".git")
 	return filepath.WalkDir(r.path, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -119,13 +132,19 @@ func (r *row) measure() error {
 		if err != nil {
 			return err
 		}
-		if info.ModTime().After(r.updated) {
-			r.updated = info.ModTime()
+		if p == metadata {
+			return nil
 		}
-		if info.Mode().IsRegular() {
+		if info.ModTime().After(r.filesAt) {
+			r.filesAt = info.ModTime()
+		}
+		// Count allocated blocks, including small files rounded up by the filesystem.
+		if stat, ok := info.Sys().(*syscall.Stat_t); ok {
+			r.size += stat.Blocks * 512
+		} else if info.Mode().IsRegular() {
 			r.size += info.Size()
 		}
-		if d.Name() == ".git" && p != filepath.Join(r.path, ".git") {
+		if d.Name() == ".git" {
 			r.status = "nested-repo"
 			if d.IsDir() {
 				return filepath.SkipDir
@@ -135,8 +154,81 @@ func (r *row) measure() error {
 	})
 }
 
+// Read the recorded checkout event time. Repacking or expiring reflogs
+// can change the log file's mtime without any activity in the worktree.
+func activity(path string) (time.Time, error) {
+	entry, err := git(path, "reflog", "show", "-1", "--date=unix", "--format=%gD", "HEAD")
+	if err != nil {
+		return time.Time{}, err
+	}
+	if entry == "" {
+		// With reflogs disabled, at least protect a recent checkout.
+		dir, err := git(path, "rev-parse", "--absolute-git-dir")
+		if err != nil {
+			return time.Time{}, err
+		}
+		info, err := os.Stat(filepath.Join(dir, "HEAD"))
+		if err != nil {
+			return time.Time{}, err
+		}
+		return info.ModTime(), nil
+	}
+	stamp, ok := strings.CutPrefix(entry, "HEAD@{")
+	if !ok || !strings.HasSuffix(stamp, "}") {
+		return time.Time{}, errors.New("unexpected HEAD reflog date")
+	}
+	sec, err := strconv.ParseInt(strings.TrimSuffix(stamp, "}"), 10, 64)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return time.Unix(sec, 0), nil
+}
+
+func (t tree) owner() string {
+	switch {
+	case strings.Contains(t.path, "/.codex/worktrees/"):
+		return "Codex"
+	case strings.Contains(t.path, "/.claude/worktrees/"):
+		return "Claude"
+	default:
+		return "Manual"
+	}
+}
+
+// This is a display hint, never permission to delete ignored data.
+func changes(state string) string {
+	result := "clean"
+	for _, line := range strings.Split(state, "\x00") {
+		if line == "" {
+			continue
+		}
+		path, ignored := strings.CutPrefix(line, "!! ")
+		if !ignored {
+			return "dirty"
+		}
+		if result == "ignored" {
+			continue
+		}
+		switch {
+		case path == "node_modules/", strings.HasSuffix(path, "/node_modules/"),
+			path == "log/test.log", strings.HasSuffix(path, "_test.log") && strings.HasPrefix(path, "log/"),
+			strings.HasSuffix(path, ".tsbuildinfo"), path == "tmp/cache/":
+			result = "generated"
+		default:
+			result = "ignored"
+		}
+	}
+	return result
+}
+
 func inspect(t tree, c config, limit time.Time) row {
 	r := row{tree: t, changes: "unknown", status: "unreadable"}
+	if t.prunable {
+		if _, err := os.Lstat(t.path); os.IsNotExist(err) {
+			r.status = "prunable"
+		}
+		return r
+	}
 	real, err := filepath.EvalSymlinks(t.path)
 	if err != nil || real != t.path {
 		return r
@@ -154,29 +246,19 @@ func inspect(t tree, c config, limit time.Time) row {
 		r.updated = time.Time{}
 		return r
 	}
-	for _, name := range []string{"HEAD", "logs/HEAD", "index"} {
-		info, e := os.Stat(filepath.Join(dir, name))
-		if e != nil && !os.IsNotExist(e) {
-			return r
-		}
-		if e == nil && info.ModTime().After(r.updated) {
-			r.updated = info.ModTime()
-		}
+	r.gitAt, err = activity(t.path)
+	if err != nil {
+		return r
+	}
+	r.updated = r.filesAt
+	if r.gitAt.After(r.updated) {
+		r.updated = r.gitAt
 	}
 	state, err := git(t.path, "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "status", "--porcelain", "-z", "--untracked-files=normal", "--ignored", "--ignore-submodules=none")
 	if err != nil {
 		return r
 	}
-	r.changes = "clean"
-	if state != "" {
-		r.changes = "ignored"
-		for _, line := range strings.Split(state, "\x00") {
-			if line != "" && !strings.HasPrefix(line, "!! ") {
-				r.changes = "dirty"
-				break
-			}
-		}
-	}
+	r.changes = changes(state)
 	cwd, err := os.Getwd()
 	if err != nil {
 		return r
@@ -188,12 +270,17 @@ func inspect(t tree, c config, limit time.Time) row {
 		r.status = "locked"
 	case c.protects(t.path):
 		r.status = "excluded"
-	case strings.Contains(t.path, "/.codex/worktrees/") || strings.Contains(t.path, "/.claude/worktrees/"):
-		r.status = "managed"
 	case inside(cwd, t.path):
 		r.status = "current"
+	case t.owner() != "Manual":
+		r.status = "managed"
+		if r.updated.Before(limit) && (r.changes == "clean" || r.changes == "generated") {
+			r.status = "managed-review"
+		}
 	case t.branch == "(detached)" || t.head == "":
 		r.status = "detached"
+	case r.changes == "generated" && r.updated.Before(limit):
+		r.status = "review"
 	case state != "":
 		r.status = "protected"
 	case !r.updated.Before(limit):
