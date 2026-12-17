@@ -100,16 +100,21 @@ can leave a completed branch protected.
 
 ## Configuration
 
-`worktree-cleaner init` creates `~/worktree-cleaner.yaml` without overwriting an
-existing file. Customize the paths before use, or select a file with `--config PATH`.
+No configuration file is needed to use the defaults. With no overrides,
+`worktree-cleaner init` leaves the filesystem unchanged.
+
+To save overrides, pass them to `init`. For example,
+`worktree-cleaner init --days 5 --exclude ~/ghq/.worktrees/keep` creates
+`~/worktree-cleaner.yaml` with just those settings. Use `--config PATH` to
+select another file. Existing files are never overwritten.
 
 ```yaml
-roots: []
-dirs: []
 exclude: ["~/ghq/.worktrees/keep"]
-days: 2
-include_managed: false
+days: 5
 ```
+
+You can also set `roots`, `dirs`, and `include_managed` with `--root`, `--dir`,
+and `--include-managed`. Omitted settings follow the CLI defaults.
 
 With empty roots, running from home or any of the following workspace roots
 searches all existing directories in this list, even if home is a Git repository.

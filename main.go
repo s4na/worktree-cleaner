@@ -22,25 +22,35 @@ func (p *paths) String() string     { return strings.Join(*p, ",") }
 func (p *paths) Set(s string) error { *p = append(*p, s); return nil }
 
 type config struct {
-	IncludeManaged bool `yaml:"include_managed"`
+	IncludeManaged bool `yaml:"include_managed,omitempty"`
 	managedLimit   time.Time
-	Roots          paths `yaml:"roots"`
-	Dirs           paths `yaml:"dirs"`
-	Exclude        paths `yaml:"exclude"`
-	Days           int   `yaml:"days"`
+	Roots          paths `yaml:"roots,omitempty"`
+	Dirs           paths `yaml:"dirs,omitempty"`
+	Exclude        paths `yaml:"exclude,omitempty"`
+	Days           int   `yaml:"days,omitempty"`
 }
 
 const defaultDays = 2
 
-const sample = `# Repository discovery roots. Linked worktrees may live elsewhere.
-roots: []
-# Only select worktrees inside these directories. Empty means all.
-dirs: []
-exclude: ["~/ghq/.worktrees/keep"]
-days: %d
-# Allow clean, merged Codex and Claude worktrees after at least seven days.
-include_managed: false
-`
+func initConfig(file string, c config, out io.Writer) error {
+	if c.Days == defaultDays {
+		c.Days = 0
+	}
+	if c.Days == 0 && !c.IncludeManaged && len(c.Roots)+len(c.Dirs)+len(c.Exclude) == 0 {
+		fmt.Fprintln(out, "No overrides specified. No configuration file written.")
+		return nil
+	}
+	data, err := yaml.Marshal(c)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	return errors.Join(err, f.Close())
+}
 
 func load(file string, required bool) (config, error) {
 	var c config
@@ -185,12 +195,15 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 		if *dry {
 			return errors.New("init writes a config file")
 		}
-		f, e := os.OpenFile(location, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-		if e != nil {
-			return e
+		if explicit["before"] {
+			return errors.New("init cannot save --before")
 		}
-		_, e = fmt.Fprintf(f, sample, defaultDays)
-		return errors.Join(e, f.Close())
+		if explicit["days"] {
+			if _, err := cutoff(now, "", opts.Days); err != nil {
+				return err
+			}
+		}
+		return initConfig(location, opts, out)
 	}
 	if command != "run" && command != "list" {
 		return fmt.Errorf("unknown command %q", command)

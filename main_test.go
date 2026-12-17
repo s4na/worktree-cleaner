@@ -60,15 +60,21 @@ func TestClean(t *testing.T) {
 		must(runAt(args, &out, time.Now().AddDate(0, 0, 2)))
 		return out.String()
 	}
-	call("init")
-	if run([]string{"init"}, &out) == nil {
-		t.Fatal("overwrote config")
-	}
 	cfg := filepath.Join(base, "worktree-cleaner.yaml")
-	generated, err := load(cfg, true)
+	for _, args := range [][]string{{"init"}, {"init", "--days", "2", "--include-managed=false"}} {
+		call(args...)
+		if _, err := os.Stat(cfg); !os.IsNotExist(err) {
+			t.Fatalf("%v: expected no config file, got %v", args, err)
+		}
+	}
+	call("init", "--days", "2", "--include-managed")
+	data, err := os.ReadFile(cfg)
 	must(err)
-	if generated.Days != 2 {
-		t.Fatalf("init days = %d", generated.Days)
+	if string(data) != "include_managed: true\n" {
+		t.Fatalf("unexpected config: %s", data)
+	}
+	if run([]string{"init", "--days", "5"}, &out) == nil {
+		t.Fatal("overwrote config")
 	}
 	write(cfg, "roots: [~/repo]\ndirs: ['~/linked trees']\nexclude: ['~/linked trees/older']\n")
 	previewDefault := call()
