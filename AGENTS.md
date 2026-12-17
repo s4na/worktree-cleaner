@@ -8,8 +8,7 @@ noreply identity for Git metadata. Review the complete diff before publishing.
 
 Keep cleanup opt-in. Never bypass Git's safety checks or delete branches or chats.
 Include managed worktrees by default with the same cutoff as manual worktrees.
-Require a clean checkout and verified inclusion in the remote default branch
-for managed cleanup. Exercise destructive
-behavior only in temporary repositories.
+Require a clean checkout and a commit reachable from a local branch. Unmerged
+branches are allowed. Exercise destructive behavior only in temporary repositories.
 Run gofmt, go vet ./..., go test ./..., staticcheck ./..., and zizmor before pushing.
 The release workflow owns Formula/worktree-cleaner.rb.

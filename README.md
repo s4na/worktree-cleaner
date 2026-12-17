@@ -74,8 +74,7 @@ goes to standard error unless you pass `--quiet`.
 | `prunable` | Git marks a missing checkout as stale. Its registration is left intact. |
 | `unreadable` | Inspection failed. No cleanup is attempted. |
 
-Review rows are suggestions for manual inspection. They do not establish that
-work was merged or that ignored files can be discarded. The CLI always protects
+Review rows are suggestions for manual inspection. The CLI always protects
 ignored data and locked, nested, current or default-branch checkouts. Detached manual checkouts stay protected.
 
 ### Codex and Claude worktrees
@@ -85,18 +84,17 @@ manual worktrees (two calendar days by default). To exclude them, pass
 `--include-managed=false` or set `include_managed: false` in the configuration.
 Use `--include-managed` to override that setting for one run.
 
-Only clean checkouts without
-ignored files qualify. The preview checks local ancestry. Before removal the CLI
-also queries the current default branch with `git ls-remote --symref origin HEAD`
-and verifies that it contains the exact checkout commit. If the remote is
-unavailable or its tip is missing locally, the checkout stays in place. Fetch
-in the repository and retry. The CLI leaves branches and chats intact and does
-not run project-specific shutdown scripts. Stop services before using `--apply`.
+### What removal keeps
 
-The branch tip must be an ancestor of the locally recorded `origin/HEAD`.
-The CLI does not fetch. Refresh remote tracking refs before cleanup as needed.
-A missing remote default branch or a squash merge without matching ancestry
-can leave a completed branch protected.
+A clean worktree can be removed even if its branch is unmerged, unpublished,
+or associated with an open pull request. Git keeps the branch and its commits.
+Recreate the checkout with `git worktree add <path> <branch>`. Managed detached
+checkouts qualify only if a local branch contains the commit. Manual detached
+checkouts stay protected.
+
+The CLI uses the locally recorded `origin/HEAD` to protect the default branch
+and skips repositories where it cannot identify that branch. It does not fetch,
+delete chats, or run shutdown scripts. Stop services before using `--apply`.
 
 ## Configuration
 

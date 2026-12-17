@@ -96,21 +96,30 @@ func TestClean(t *testing.T) {
 	// Simulate two days passing without editing Git metadata.
 	future := time.Now().AddDate(0, 0, 2).Format(time.DateOnly)
 	preview := call("--include-managed=false", "--before", future)
-	if !strings.Contains(preview, "1 eligible, 0 removed") || !strings.Contains(preview, "unmerged") {
+	if !strings.Contains(preview, "2 eligible, 0 removed") || !strings.Contains(preview, "unique") {
 		t.Fatal(preview)
 	}
-	for _, extra := range [][]string{{"--dry-run"}, {"--dir", path("old")}, {"--exclude", path("old"), "--apply"}} {
+	for _, extra := range [][]string{{"--dry-run"}, {"--dir", path("old")}, {"--exclude", path("old"), "--exclude", path("unique"), "--apply"}} {
 		call(append([]string{"clean", "--include-managed=false", "--before", future}, extra...)...)
 		_, e := os.Stat(path("old"))
 		must(e)
 	}
-	if !strings.Contains(call("--apply", "--include-managed=false", "--before", future), "1 removed") {
+	if !strings.Contains(call("--apply", "--include-managed=false", "--before", future), "2 removed") {
 		t.Fatal(out.String())
 	}
 	if _, e := os.Stat(path("old")); !os.IsNotExist(e) {
 		t.Fatal(e)
 	}
+	if _, err := os.Stat(path("unique")); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if msg, err := git(repo, "log", "-1", "--format=%s", "refs/heads/g"); err != nil || msg != "local" {
+		t.Fatal(msg, err)
+	}
 	for _, n := range names[1:] {
+		if n == "unique" {
+			continue
+		}
 		_, e := os.Stat(path(n))
 		must(e)
 	}
@@ -197,19 +206,15 @@ func TestHomeDiscoveryAndReview(t *testing.T) {
 	if strings.Contains(out.String(), "Codex     1") || !strings.Contains(out.String(), "3 shown") {
 		t.Fatal(out.String())
 	}
-	// Use a real local remote. A stale tracking ref must not authorize removal.
-	remote := filepath.Join(home, "remote")
-	do(home, "init", "-b", "main", remote)
-	do(remote, "config", "user.name", "test")
-	do(remote, "config", "user.email", "fixture")
-	do(remote, "commit", "--allow-empty", "-m", "unrelated history")
-	do(repo, "remote", "add", "origin", remote)
+	second := filepath.Join(home, ".claude/worktrees/second")
+	do(second, "commit", "--allow-empty", "-m", "only on detached HEAD")
 	out.Reset()
-	if err := runAt([]string{"--apply", "--include-managed"}, &out, now); err == nil || !strings.Contains(err.Error(), "cannot confirm merge") {
-		t.Fatalf("expected stale origin rejection, got %v: %s", err, out.String())
+	must(runAt([]string{"--include-managed", "--long"}, &out, now))
+	if !strings.Contains(out.String(), "1 eligible") || !strings.Contains(out.String(), "detached") {
+		t.Fatal(out.String())
 	}
+	do(second, "branch", "saved", "HEAD")
 	must(os.Remove(cfg))
-	do(repo, "remote", "set-url", "origin", repo)
 	for _, test := range []struct {
 		args []string
 		now  time.Time

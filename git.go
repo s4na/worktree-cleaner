@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -278,7 +277,7 @@ func inspect(t tree, c config, limit time.Time) row {
 		if r.updated.Before(limit) && (r.changes == "clean" || r.changes == "generated") {
 			r.status = "managed-review"
 			if c.includesManaged() && r.changes == "clean" && t.head != "" {
-				r.status = mergeStatus(t, dir)
+				r.status = removalStatus(t, dir)
 			}
 		}
 	case t.branch == "(detached)" || t.head == "":
@@ -290,12 +289,12 @@ func inspect(t tree, c config, limit time.Time) row {
 	case !r.updated.Before(limit):
 		r.status = "recent"
 	default:
-		r.status = mergeStatus(t, dir)
+		r.status = removalStatus(t, dir)
 	}
 	return r
 }
 
-func mergeStatus(t tree, dir string) string {
+func removalStatus(t tree, dir string) string {
 	for _, name := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-apply", "rebase-merge", "BISECT_START", "sequencer", "index.lock", "locked"} {
 		if _, err := os.Lstat(filepath.Join(dir, name)); !os.IsNotExist(err) {
 			return "busy"
@@ -317,53 +316,22 @@ func mergeStatus(t tree, dir string) string {
 	if ref == "refs/remotes/origin/"+t.branch {
 		return "default-branch"
 	}
-	if _, err = git(t.path, "merge-base", "--is-ancestor", t.head, ref); err != nil {
-		return "unmerged"
+	// Removing a worktree must leave its commit reachable on a local branch.
+	if t.branch == "(detached)" {
+		branches, err := git(t.path, "--no-replace-objects", "for-each-ref", "--contains="+t.head, "--count=1", "--format=%(refname)", "refs/heads/")
+		if err != nil || branches == "" {
+			return "detached"
+		}
+	} else {
+		tip, err := git(t.path, "rev-parse", "--verify", "refs/heads/"+t.branch)
+		if err != nil || tip != t.head {
+			return "unreadable"
+		}
 	}
 	return "eligible"
 }
 
-// A stale tracking ref alone must never authorize deleting a managed checkout.
-// Query only HEAD, leaving local refs, branches and the working tree untouched.
-func verifyManaged(t tree) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "-C", t.path, "ls-remote", "--symref", "origin", "HEAD")
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	b, err := cmd.Output()
-	if err != nil {
-		return errors.New("cannot read origin HEAD")
-	}
-	var ref, tip string
-	for _, line := range strings.Split(string(b), "\n") {
-		value, key, _ := strings.Cut(line, "\t")
-		if key != "HEAD" {
-			continue
-		}
-		if name, ok := strings.CutPrefix(value, "ref: refs/heads/"); ok {
-			ref = name
-		} else {
-			tip = value
-		}
-	}
-	if ref == "" || ref == t.branch || tip == "" || strings.HasPrefix(tip, "-") {
-		return errors.New("cannot confirm remote default branch")
-	}
-	if _, err := git(t.path, "--no-replace-objects", "merge-base", "--is-ancestor", t.head, tip); err != nil {
-		return errors.New("cannot confirm merge at origin HEAD; fetch and retry")
-	}
-	return nil
-}
-
 func remove(r row, c config, limit time.Time) error {
-	if r.owner() != "Manual" {
-		if !c.includesManaged() {
-			return errors.New("managed cleanup disabled")
-		}
-		if err := verifyManaged(r.tree); err != nil {
-			return fmt.Errorf("keeping %q: %w", r.path, err)
-		}
-	}
 	entries, err := registered(r.repo)
 	if err != nil {
 		return err
