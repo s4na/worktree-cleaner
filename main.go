@@ -30,7 +30,7 @@ type config struct {
 	Days           int   `yaml:"days"`
 }
 
-const defaultDays = 7
+const defaultDays = 2
 
 const sample = `# Repository discovery roots. Linked worktrees may live elsewhere.
 roots: []

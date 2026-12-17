@@ -67,12 +67,12 @@ func TestClean(t *testing.T) {
 	cfg := filepath.Join(base, "worktree-cleaner.yaml")
 	generated, err := load(cfg, true)
 	must(err)
-	if generated.Days != 7 {
+	if generated.Days != 2 {
 		t.Fatalf("init days = %d", generated.Days)
 	}
 	write(cfg, "roots: [~/repo]\ndirs: ['~/linked trees']\nexclude: ['~/linked trees/older']\n")
 	previewDefault := call()
-	if !strings.Contains(previewDefault, "DRY RUN") || previewDefault != call("run", "--days", "7") || previewDefault != call("clean") {
+	if !strings.Contains(previewDefault, "DRY RUN") || previewDefault != call("run", "--days", "2") || previewDefault != call("clean") {
 		t.Fatal(previewDefault)
 	}
 	if run([]string{"--apply", "--dry-run"}, &out) == nil || run([]string{"list", "--apply"}, &out) == nil {

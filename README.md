@@ -40,7 +40,7 @@ worktree-cleaner --root ~/ghq --dir ~/ghq/.worktrees --exclude ~/ghq/.worktrees/
   or absolute, with a leading `~/` supported.
 - With no subcommand, `worktree-cleaner` runs a preview. Explicit `run` and
   `clean` behave identically. The cutoff is local midnight on the specified
-  date or N calendar days ago (default 7). Only older worktrees qualify.
+  date or N calendar days ago (default 2). Only older worktrees qualify.
 - `--apply` rechecks eligibility and runs `git worktree remove` without force.
   Only run cleanup while the selected worktrees are idle. Close editors and stop
   checkout-specific services first. The CLI cannot see unsaved editor buffers.
@@ -107,7 +107,7 @@ existing file. Customize the paths before use, or select a file with `--config P
 roots: []
 dirs: []
 exclude: ["~/ghq/.worktrees/keep"]
-days: 7
+days: 2
 include_managed: false
 ```
 
