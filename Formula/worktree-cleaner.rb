@@ -1,26 +1,26 @@
 class WorktreeCleaner < Formula
   desc "Inspect and safely remove old Git worktrees"
   homepage "https://github.com/s4na/worktree-cleaner"
-  version "0.0.2"
+  version "0.0.3"
   license "MIT"
 
   on_macos do
     if Hardware::CPU.arm?
-      url "https://github.com/s4na/worktree-cleaner/releases/download/v0.0.2/worktree-cleaner-darwin-arm64.tar.gz"
-      sha256 "d870e1c471bbe0abd330d9c21b70817ead9eef6f06b4751e20fba50eeefac90f"
+      url "https://github.com/s4na/worktree-cleaner/releases/download/v0.0.3/worktree-cleaner-darwin-arm64.tar.gz"
+      sha256 "45229b0c70acf39d5fb76e9dd82b8a618ccd6fbf1ca533da6c6c5d4e7253e38f"
     else
-      url "https://github.com/s4na/worktree-cleaner/releases/download/v0.0.2/worktree-cleaner-darwin-amd64.tar.gz"
-      sha256 "a1bfadd64aea68237b525a3b7d0dc68e18a97978ba79a908d7b7d8d58d503310"
+      url "https://github.com/s4na/worktree-cleaner/releases/download/v0.0.3/worktree-cleaner-darwin-amd64.tar.gz"
+      sha256 "0d1bf2181d07d1f05030cc60ea7b31890005d2a291f867f644035388e35b41ac"
     end
   end
 
   on_linux do
     if Hardware::CPU.arm?
-      url "https://github.com/s4na/worktree-cleaner/releases/download/v0.0.2/worktree-cleaner-linux-arm64.tar.gz"
-      sha256 "5d53f308bc3f7d3b01059dcf4f2671326f54a262f98cdec07a9c9fce4307f53e"
+      url "https://github.com/s4na/worktree-cleaner/releases/download/v0.0.3/worktree-cleaner-linux-arm64.tar.gz"
+      sha256 "428672888da7eaa61434943268d66ab3c96b22c085b4c95725db279ced86be4c"
     else
-      url "https://github.com/s4na/worktree-cleaner/releases/download/v0.0.2/worktree-cleaner-linux-amd64.tar.gz"
-      sha256 "ea97e15211b299a3e0fe1d3c7a6f7134f72bcc47a8b5e99a3a70bfe93fa39ffb"
+      url "https://github.com/s4na/worktree-cleaner/releases/download/v0.0.3/worktree-cleaner-linux-amd64.tar.gz"
+      sha256 "c0c744a38ec66e007ff56bdef7a627f4b0e09dd3237d2d395976ea576c7d6cc9"
     end
   end
 
