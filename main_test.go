@@ -155,6 +155,8 @@ func TestHomeDiscoveryAndReview(t *testing.T) {
 		case "large":
 			must(os.Mkdir(filepath.Join(dir, "node_modules"), 0700))
 			must(os.WriteFile(filepath.Join(dir, "node_modules", "dep"), make([]byte, 4096), 0600))
+		case "second":
+			do(dir, "switch", "--detach")
 		case "tool":
 			stamp := time.Now().AddDate(0, 0, 90)
 			log := filepath.Join(do(dir, "rev-parse", "--absolute-git-dir"), "logs/HEAD")
@@ -187,6 +189,51 @@ func TestHomeDiscoveryAndReview(t *testing.T) {
 	if strings.Contains(out.String(), "Codex     1") || !strings.Contains(out.String(), "3 shown") {
 		t.Fatal(out.String())
 	}
+	// Use a real local remote. A stale tracking ref must not authorize removal.
+	remote := filepath.Join(home, "remote")
+	do(home, "init", "-b", "main", remote)
+	do(remote, "config", "user.name", "test")
+	do(remote, "config", "user.email", "fixture")
+	do(remote, "commit", "--allow-empty", "-m", "unrelated history")
+	do(repo, "remote", "add", "origin", remote)
+	cfg := filepath.Join(home, "worktree-cleaner.yaml")
+	must(os.WriteFile(cfg, []byte("include_managed: true\n"), 0600))
+	out.Reset()
+	if err := runAt([]string{"--apply"}, &out, now); err == nil || !strings.Contains(err.Error(), "cannot confirm merge") {
+		t.Fatalf("expected stale origin rejection, got %v: %s", err, out.String())
+	}
+	do(repo, "remote", "set-url", "origin", repo)
+	for _, test := range []struct {
+		args []string
+		now  time.Time
+	}{
+		{[]string{"--apply", "--include-managed=false"}, now},
+		{[]string{"--apply", "--days", "1"}, time.Now().AddDate(0, 0, 3)},
+		{[]string{"--dry-run"}, now},
+	} {
+		out.Reset()
+		must(runAt(test.args, &out, test.now))
+		for _, path := range []string{".codex/worktrees/tool", ".claude/worktrees/second"} {
+			_, err = os.Stat(filepath.Join(home, path))
+			must(err)
+		}
+	}
+	if !strings.Contains(out.String(), "2 eligible, 0 removed") {
+		t.Fatal(out.String())
+	}
+	out.Reset()
+	must(runAt([]string{"--apply"}, &out, now))
+	if !strings.Contains(out.String(), "2 removed") {
+		t.Fatal(out.String())
+	}
+	for _, path := range []string{".codex/worktrees/tool", ".claude/worktrees/second"} {
+		if _, err = os.Stat(filepath.Join(home, path)); !os.IsNotExist(err) {
+			t.Fatal(path, err)
+		}
+	}
+	do(repo, "show-ref", "--verify", "refs/heads/tool")
+	_, err = os.Stat(filepath.Join(home, "projects/large"))
+	must(err)
 }
 
 func TestIgnoredClassification(t *testing.T) {

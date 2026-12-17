@@ -22,10 +22,12 @@ func (p *paths) String() string     { return strings.Join(*p, ",") }
 func (p *paths) Set(s string) error { *p = append(*p, s); return nil }
 
 type config struct {
-	Roots   paths `yaml:"roots"`
-	Dirs    paths `yaml:"dirs"`
-	Exclude paths `yaml:"exclude"`
-	Days    int   `yaml:"days"`
+	IncludeManaged bool `yaml:"include_managed"`
+	managedLimit   time.Time
+	Roots          paths `yaml:"roots"`
+	Dirs           paths `yaml:"dirs"`
+	Exclude        paths `yaml:"exclude"`
+	Days           int   `yaml:"days"`
 }
 
 const defaultDays = 7
@@ -36,6 +38,8 @@ roots: []
 dirs: []
 exclude: ["~/ghq/.worktrees/keep"]
 days: %d
+# Allow clean, merged Codex and Claude worktrees after at least seven days.
+include_managed: false
 `
 
 func load(file string, required bool) (config, error) {
@@ -146,6 +150,7 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 	flags.Var(&opts.Dirs, "dir", "limit worktree paths to this directory (repeatable)")
 	flags.Var(&opts.Exclude, "exclude", "protect a directory and its contents (repeatable)")
 	flags.IntVar(&opts.Days, "days", 0, fmt.Sprintf("older than N calendar days (default %d)", defaultDays))
+	flags.BoolVar(&opts.IncludeManaged, "include-managed", false, "include clean, merged Codex and Claude checkouts (minimum seven days)")
 	order := flags.String("sort", "age", "sort by age (oldest first) or size (largest first)")
 	long := flags.Bool("long", false, "show full paths, branches and timestamps")
 	quiet := flags.Bool("quiet", false, "hide progress on stderr")
@@ -194,6 +199,9 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	if explicit["include-managed"] {
+		c.IncludeManaged = opts.IncludeManaged
+	}
 	if len(opts.Roots) > 0 {
 		c.Roots = opts.Roots
 	}
@@ -214,6 +222,10 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 		c.Days = opts.Days
 	}
 	limit, err := cutoff(now, *before, c.Days)
+	if err != nil {
+		return err
+	}
+	c.managedLimit, err = cutoff(now, "", 7)
 	if err != nil {
 		return err
 	}

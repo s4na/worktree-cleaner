@@ -75,9 +75,23 @@ goes to standard error unless you pass `--quiet`.
 | `unreadable` | Inspection failed. No cleanup is attempted. |
 
 Review rows are suggestions for manual inspection. They do not establish that
-work was merged or that ignored files can be discarded. The CLI never removes
-managed worktrees, ignored data, or locked, detached, nested, current or
-default-branch checkouts.
+work was merged or that ignored files can be discarded. The CLI always protects
+ignored data and locked, nested, current or default-branch checkouts. Detached manual checkouts stay protected.
+
+### Opting in to managed cleanup
+
+Codex and Claude checkouts are protected by default. Use `--include-managed` for
+one run or set `include_managed: true` in your config. Preview first, then repeat
+with `--apply`. Use `--include-managed=false` to override the config for one run.
+
+Managed checkouts, including detached ones, must be inactive for at least seven
+calendar days, even with a shorter requested cutoff. Only clean checkouts without
+ignored files qualify. The preview checks local ancestry. Before removal the CLI
+also queries the current default branch with `git ls-remote --symref origin HEAD`
+and verifies that it contains the exact checkout commit. If the remote is
+unavailable or its tip is missing locally, the checkout stays in place. Fetch
+in the repository and retry. The CLI leaves branches and chats intact and does
+not run project-specific shutdown scripts. Stop services before using `--apply`.
 
 The branch tip must be an ancestor of the locally recorded `origin/HEAD`.
 The CLI does not fetch. Refresh remote tracking refs before cleanup as needed.
@@ -94,6 +108,7 @@ roots: []
 dirs: []
 exclude: ["~/ghq/.worktrees/keep"]
 days: 7
+include_managed: false
 ```
 
 With empty roots, running from home or any of the following workspace roots
