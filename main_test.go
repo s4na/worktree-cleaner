@@ -65,7 +65,19 @@ func TestClean(t *testing.T) {
 		t.Fatal("overwrote config")
 	}
 	cfg := filepath.Join(base, "worktree-cleaner.yaml")
+	generated, err := load(cfg, true)
+	must(err)
+	if generated.Days != 7 {
+		t.Fatalf("init days = %d", generated.Days)
+	}
 	write(cfg, "roots: [~/repo]\ndirs: ['~/linked trees']\nexclude: ['~/linked trees/older']\n")
+	previewDefault := call()
+	if !strings.Contains(previewDefault, "DRY RUN") || previewDefault != call("run", "--days", "7") || previewDefault != call("clean") {
+		t.Fatal(previewDefault)
+	}
+	if run([]string{"--apply", "--dry-run"}, &out) == nil || run([]string{"list", "--apply"}, &out) == nil {
+		t.Fatal("unsafe apply accepted")
+	}
 	listing := call("list")
 	for _, s := range []string{"dirty", "ignored", "managed", "locked", "recent", "7 shown"} {
 		if !strings.Contains(listing, s) {
@@ -77,7 +89,7 @@ func TestClean(t *testing.T) {
 	}
 	// Simulate two days passing without editing Git metadata.
 	future := time.Now().AddDate(0, 0, 2).Format(time.DateOnly)
-	preview := call("clean", "--before", future)
+	preview := call("--before", future)
 	if !strings.Contains(preview, "1 eligible, 0 removed") || !strings.Contains(preview, "unmerged") {
 		t.Fatal(preview)
 	}
@@ -86,7 +98,7 @@ func TestClean(t *testing.T) {
 		_, e := os.Stat(path("old"))
 		must(e)
 	}
-	if !strings.Contains(call("clean", "--apply", "--before", future), "1 removed") {
+	if !strings.Contains(call("--apply", "--before", future), "1 removed") {
 		t.Fatal(out.String())
 	}
 	if _, e := os.Stat(path("old")); !os.IsNotExist(e) {

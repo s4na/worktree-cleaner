@@ -21,11 +21,12 @@ and use Git 2.35+ on macOS or Linux.
 ## Inspect and clean
 
 ```sh
+worktree-cleaner                  # Preview older worktrees in the configured scope
 worktree-cleaner list --root ~/ghq --root ~/projects
-worktree-cleaner clean --root ~/ghq --days 30 --dry-run
-worktree-cleaner clean --root ~/ghq --dir ~/ghq/.worktrees --exclude ~/ghq/.worktrees/keep --before 2026-01-01
+worktree-cleaner --root ~/ghq --days 21 --dry-run
+worktree-cleaner --root ~/ghq --dir ~/ghq/.worktrees --exclude ~/ghq/.worktrees/keep --before 2026-01-01
 # After reviewing the preview, repeat with --apply to remove eligible checkouts.
-worktree-cleaner clean --root ~/ghq --dir ~/ghq/.worktrees --exclude ~/ghq/.worktrees/keep --before 2026-01-01 --apply
+worktree-cleaner --root ~/ghq --dir ~/ghq/.worktrees --exclude ~/ghq/.worktrees/keep --before 2026-01-01 --apply
 ```
 
 - `--root` finds repositories by walking directories until a checkout is found.
@@ -39,8 +40,10 @@ worktree-cleaner clean --root ~/ghq --dir ~/ghq/.worktrees --exclude ~/ghq/.work
   including ignored files. Shared storage and filesystem compression affect reclaimable space.
   The update time is the latest modification time of files, directories, Git HEAD,
   its reflog and the index. A checkout or index refresh may advance this time.
-- `clean` previews worktrees updated strictly before local midnight on the specified
-  date or N calendar days ago (default 30). Unknown dates remain visible for inspection.
+- With no subcommand, `worktree-cleaner` runs a preview. Explicit `run` and the
+  original `clean` command behave identically. The preview includes worktrees
+  updated strictly before local midnight on the specified
+  date or N calendar days ago (default 7). Unknown dates remain visible for inspection.
   `--apply` rechecks eligibility and runs `git worktree remove` without force.
   Only run cleanup while the selected worktrees are idle. Close editors and stop
   checkout-specific services first. The CLI cannot see unsaved editor buffers.
@@ -67,7 +70,7 @@ existing file. Customize the paths before use, or select a file with `--config P
 roots: ["~/ghq"]
 dirs: []
 exclude: ["~/ghq/.worktrees/keep"]
-days: 30
+days: 7
 ```
 
 Without configured roots, the CLI searches the current directory and any selected

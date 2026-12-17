@@ -30,12 +30,14 @@ type config struct {
 	Days    int   `yaml:"days"`
 }
 
+const defaultDays = 7
+
 const sample = `# Repository discovery roots. Linked worktrees may live elsewhere.
 roots: ["~/ghq"]
 # Only select worktrees inside these directories. Empty means all.
 dirs: []
 exclude: ["~/ghq/.worktrees/keep"]
-days: 30
+days: %d
 `
 
 func load(file string, required bool) (config, error) {
@@ -129,23 +131,26 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	command := "list"
+	command := "run"
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		command, args = args[0], args[1:]
 	}
+	if command == "clean" {
+		command = "run"
+	}
 	flags := flag.NewFlagSet("worktree-cleaner", flag.ContinueOnError)
 	flags.Usage = func() {
-		fmt.Fprintln(flags.Output(), "Usage: worktree-cleaner [list|clean|init] [options]\nclean defaults to a dry run. Dates use local midnight.")
+		fmt.Fprintln(flags.Output(), "Usage: worktree-cleaner [run|list|clean|init] [options]\nDefault: run (dry run). Use --apply to remove eligible worktrees. Dates use local midnight.")
 		flags.PrintDefaults()
 	}
 	var opts config
 	flags.Var(&opts.Roots, "root", "scan for repositories under this path (repeatable)")
 	flags.Var(&opts.Dirs, "dir", "limit worktree paths to this directory (repeatable)")
 	flags.Var(&opts.Exclude, "exclude", "protect a directory and its contents (repeatable)")
-	flags.IntVar(&opts.Days, "days", 0, "older than N calendar days (default 30)")
+	flags.IntVar(&opts.Days, "days", 0, fmt.Sprintf("older than N calendar days (default %d)", defaultDays))
 	before := flags.String("before", "", "updated before YYYY-MM-DD, exclusive")
 	file := flags.String("config", filepath.Join(home, "worktree-cleaner.yaml"), "YAML settings")
-	apply := flags.Bool("apply", false, "remove eligible worktrees (clean only)")
+	apply := flags.Bool("apply", false, "remove eligible worktrees (default command, run or clean)")
 	dry := flags.Bool("dry-run", false, "preview only (default)")
 	ver := flags.Bool("version", false, "print version")
 	if err := flags.Parse(args); err != nil {
@@ -155,7 +160,7 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 		fmt.Fprintln(out, version)
 		return nil
 	}
-	if flags.NArg() != 0 || (*apply && (*dry || command != "clean")) {
+	if flags.NArg() != 0 || (*apply && (*dry || command != "run")) {
 		return errors.New("unexpected arguments or conflicting mode flags")
 	}
 	explicit := map[string]bool{}
@@ -175,10 +180,10 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 		if e != nil {
 			return e
 		}
-		_, e = f.WriteString(sample)
+		_, e = fmt.Fprintf(f, sample, defaultDays)
 		return errors.Join(e, f.Close())
 	}
-	if command != "clean" && command != "list" {
+	if command != "run" && command != "list" {
 		return fmt.Errorf("unknown command %q", command)
 	}
 	c, err := load(location, explicit["config"])
@@ -196,7 +201,7 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 		c.Roots = append(paths{"."}, c.Dirs...)
 	}
 	if c.Days == 0 {
-		c.Days = 30
+		c.Days = defaultDays
 	}
 	if explicit["days"] {
 		c.Days = opts.Days
@@ -225,7 +230,7 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 		}
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].updated.Before(rows[j].updated) })
-	if command == "clean" {
+	if command == "run" {
 		mode := "DRY RUN"
 		if *apply {
 			mode = "APPLY"
